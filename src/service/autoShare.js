@@ -59,39 +59,30 @@ async function autoShare(event, msg, userId) {
             }
 
             // Forward ke grup target
-            for (const grp of botState.groups) {
+            for (const grp of botState.targetGroups) {
                 if (botState.runningUsers[userId] !== currentToken) break;
-
+            
                 try {
-                    const groupEntity = await client.getEntity(grp);
-
-                    if (botState.runningUsers[userId] !== currentToken) break;
-
-                    await client.forwardMessages(groupEntity, {
+                    await client.forwardMessages(grp.entity, {
                         messages: [messageId],
                         fromPeer: channelEntity
                     });
-
-                    console.log("BERHASIL FORWARD KE:", grp);
-
-                    notifiedErrors.delete(grp);
-
+                
+                    console.log("BERHASIL FORWARD KE:", grp.title);
+                    notifiedErrors.delete(grp.id);
+                
                 } catch (err) {
-                    console.log("GAGAL FORWARD KE:", grp, err.message);
-
-                    if (!notifiedErrors.has(grp)) {
-                        const message = forwardError(grp, err);
-
+                    console.log("GAGAL FORWARD KE:", grp.title, err.message);
+                
+                    if (!notifiedErrors.has(grp.id)) {
+                        const message = forwardError(grp.title, err);
                         const sent = await sendNotification(event, message);
-
-                        if (sent) {
-                            notifiedErrors.add(grp);
-                        }
+                    
+                        if (sent) notifiedErrors.add(grp.id);
                     }
                 }
-
+            
                 if (botState.runningUsers[userId] !== currentToken) break;
-
                 await sleep(25000);
             }
 
@@ -129,6 +120,17 @@ async function autoShare(event, msg, userId) {
 
         if (botState.runningUsers[userId] === currentToken) {
             delete botState.runningUsers[userId];
+        }
+
+        if (botState.targetGroups.length === 0) {
+            delete botState.runningUsers[userId];
+
+            await sendNotification(
+                event,
+                "⚠️ Belum ada grup target auto-share. Tambahkan grup terlebih dahulu."
+            );
+        
+            return;
         }
     }
 }

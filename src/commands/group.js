@@ -1,71 +1,114 @@
-const { botState, DEFAULT_GROUPS } = require("../state/botState");
 
-// Command /groups
+const { client } = require("../config/telegram");
+const { botState } = require("../state/botState");
+
+// Membuat ID unik berdasarkan jenis dan ID grup
+function getGroupId(entity) {
+    return `${entity.className}:${entity.id.toString()}`;
+}
+
+// Mengambil grup yang sedang diikuti akun userbot
+async function getJoinedGroups() {
+    const dialogs = await client.getDialogs({ limit: 500 });
+
+    return dialogs
+        .filter(dialog => {
+            const entity = dialog.entity;
+
+            if (!entity) return false;
+
+            // Grup biasa
+            if (entity.className === "Chat") {
+                return true;
+            }
+
+            // Supergroup Telegram
+            if (entity.className === "Channel") {
+                return entity.megagroup || entity.gigagroup;
+            }
+
+            return false;
+        })
+        .map(dialog => ({
+            id: getGroupId(dialog.entity),
+            title: dialog.title || "Grup tanpa nama",
+            entity: dialog.entity
+        }));
+}
+
+// Menampilkan daftar target
 async function groupsCommand(event) {
-    const groupList = botState.groups.length > 0
-        ? botState.groups.map(g => `• @${g}`).join("\n")
-        : "Tidak ada grup target.";
+    const groups = botState.targetGroups;
+
+    const groupList = groups.length > 0
+        ? groups.map((group, index) =>
+            `${index + 1}. ${group.title}`
+        ).join("\n")
+        : "Belum ada grup target.";
 
     await event.message.reply({
-        message: `Daftar Grup Target Saat Ini:\n${groupList}`
+        message: `📋 Daftar Grup Target:\n\n${groupList}`
     });
 }
 
-// Command /group
-async function groupCommand(event, msg) {
-    const args = msg.split(" ");
-    const command = args[1];
+// Menambahkan grup target
+async function addTargetGroup(groupId) {
+    const joinedGroups = await getJoinedGroups();
 
-    if (command === "add" && args[2]) {
-        const newGroup = args[2].replace("@", "");
+    const selectedGroup = joinedGroups.find(
+        group => group.id === groupId
+    );
 
-        if (!botState.groups.includes(newGroup)) {
-            botState.groups.push(newGroup);
-
-            await event.message.reply({
-                message: `✅ Grup @${newGroup} berhasil ditambahkan.`
-            });
-        } else {
-            await event.message.reply({
-                message: `⚠️ Grup @${newGroup} sudah ada di daftar.`
-            });
-        }
-
-    } else if (command === "remove" && args[2]) {
-        const targetGroup = args[2].replace("@", "");
-        const index = botState.groups.indexOf(targetGroup);
-
-        if (index !== -1) {
-            botState.groups.splice(index, 1);
-
-            await event.message.reply({
-                message: `✅ Grup @${targetGroup} berhasil dihapus.`
-            });
-        } else {
-            await event.message.reply({
-                message: `⚠️ Grup @${targetGroup} tidak ditemukan.`
-            });
-        }
-
-    } else if (command === "set" && args.length > 2) {
-        botState.groups = args.slice(2).map(g => g.replace("@", ""));
-
-        await event.message.reply({
-            message: `✅ Daftar grup berhasil diperbarui:\n${botState.groups.map(g => `• @${g}`).join("\n")}`
-        });
-
-    } else if (command === "reset") {
-        botState.groups = [...DEFAULT_GROUPS];
-
-        await event.message.reply({
-            message: `✅ Daftar grup dikembalikan ke default:\n${botState.groups.map(g => `• @${g}`).join("\n")}`
-        });
-
-    } else {
-        await event.message.reply({
-            message: "❌ Perintah tidak valid.\n\nGunakan:\n- /group add @nama\n- /group remove @nama\n- /group set @grup1 @grup2\n- /group reset"
-        });
+    if (!selectedGroup) {
+        return {
+            success: false,
+            message: "Grup tidak ditemukan. Pastikan akun userbot masih bergabung."
+        };
     }
+
+    const alreadyExists = botState.targetGroups.some(
+        group => group.id === groupId
+    );
+
+    if (alreadyExists) {
+        return {
+            success: false,
+            message: "Grup tersebut sudah menjadi target."
+        };
+    }
+
+    botState.targetGroups.push(selectedGroup);
+
+    return {
+        success: true,
+        message: `Grup "${selectedGroup.title}" berhasil ditambahkan.`
+    };
 }
 
-module.exports = { groupsCommand, groupCommand };
+// Menghapus grup target
+function removeTargetGroup(groupId) {
+    const index = botState.targetGroups.findIndex(
+        group => group.id === groupId
+    );
+
+    if (index === -1) {
+        return {
+            success: false,
+            message: "Grup tidak ditemukan dalam daftar target."
+        };
+    }
+
+    const removedGroup = botState.targetGroups.splice(index, 1)[0];
+
+    return {
+        success: true,
+        message: `Grup "${removedGroup.title}" berhasil dihapus dari target.`
+    };
+}
+
+module.exports = {
+    groupsCommand,
+    getJoinedGroups,
+    addTargetGroup,
+    removeTargetGroup
+};

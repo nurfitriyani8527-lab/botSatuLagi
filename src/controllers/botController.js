@@ -5,24 +5,21 @@ const { botState } = require("../state/botState");
 const { statusCommand } = require("../commands/status");
 const { delayCommand } = require("../commands/delay");
 const { stopCommand } = require("../commands/stop");
-const {
-    groupsCommand,
-    groupCommand
-} = require("../commands/group");
+const { groupsCommand, getJoinedGroups, addTargetGroup, removeTargetGroup } = require("../commands/group");
 const { profitCommand } = require("../commands/profit");
-const { wtbCommand } = require("../commands/wtb");
-const {
-    setWtbNotifier
-} = require("../service/wtbService");
+// const { wtbCommand } = require("../commands/wtb");
+// const {
+//     setWtbNotifier
+// } = require("../service/wtbService");
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
 
-setWtbNotifier(async message => {
-    await bot.telegram.sendMessage(
-        process.env.OWNER_ID,
-        message
-    );
-});
+// setWtbNotifier(async message => {
+//     await bot.telegram.sendMessage(
+//         process.env.OWNER_ID,
+//         message
+//     );
+// });
 
 let waitingInput = null;
 
@@ -43,7 +40,7 @@ const mainKeyboard = Markup.keyboard([
     ["▶️ Start Share", "🛑 Stop"],
     ["📊 Status", "⏱️ Delay"],
     ["👥 Groups", "💰 Profit"],
-    ["🛒 WTB"],
+    // ["🛒 WTB"],
     ["❌ Cancel"]
 ]).resize();
 
@@ -55,17 +52,16 @@ const profitKeyboard = Markup.keyboard([
 ]).resize();
 
 const groupKeyboard = Markup.keyboard([
-    ["👥 List Groups"],
+    ["📋 List Groups"],
     ["➕ Add Group", "➖ Remove Group"],
-    ["📝 Set Group", "🔄 Reset Group"],
     ["🔙 Back", "❌ Cancel"]
 ]).resize();
 
-const wtbKeyboard = Markup.keyboard([
-    ["➕ New WTB", "📋 List WTB"],
-    ["🔎 Detail WTB", "🛑 Stop WTB"],
-    ["🔙 Back", "❌ Cancel"]
-]).resize();
+// const wtbKeyboard = Markup.keyboard([
+//     ["➕ New WTB", "📋 List WTB"],
+//     ["🔎 Detail WTB", "🛑 Stop WTB"],
+//     ["🔙 Back", "❌ Cancel"]
+// ]).resize();
 
 // Menampilkan menu
 bot.start((ctx) => {
@@ -118,16 +114,22 @@ bot.hears("⏱️ Delay", async (ctx) => {
 });
 
 // Groups
+
+// Groups
 function openGroupMenu(ctx) {
     waitingInput = null;
+
     return ctx.reply(
         "👥 Group Management\nSilakan pilih menu:",
         groupKeyboard
     );
 }
+
 bot.command("group", openGroupMenu);
 bot.hears("👥 Groups", openGroupMenu);
-bot.hears("👥 List Groups", async (ctx) => {
+
+// List Groups
+bot.hears("📋 List Groups", async (ctx) => {
     waitingInput = null;
 
     await groupsCommand(eventAdapter(ctx));
@@ -135,36 +137,108 @@ bot.hears("👥 List Groups", async (ctx) => {
 
 // Add Group
 bot.hears("➕ Add Group", async (ctx) => {
-    waitingInput = "add";
+    waitingInput = null;
 
-    await ctx.reply("Masukkan username grup:");
+    try {
+        const joinedGroups = await getJoinedGroups();
+
+        const availableGroups = joinedGroups.filter(group =>
+            !botState.targetGroups.some(target =>
+                target.id === group.id
+            )
+        );
+
+        if (availableGroups.length === 0) {
+            return ctx.reply(
+                "Tidak ada grup baru untuk ditambahkan."
+            );
+        }
+
+        const buttons = availableGroups.map(group => [
+            Markup.button.callback(
+                `➕ ${group.title}`,
+                `group_add:${group.id}`
+            )
+        ]);
+
+        await ctx.reply(
+            "Pilih grup yang ingin dijadikan target auto-share:",
+            Markup.inlineKeyboard(buttons)
+        );
+
+    } catch (err) {
+        console.error("Gagal mengambil grup:", err);
+
+        await ctx.reply(
+            "❌ Gagal mengambil daftar grup akun userbot."
+        );
+    }
 });
 
 // Remove Group
 bot.hears("➖ Remove Group", async (ctx) => {
-    waitingInput = "remove";
-
-    await ctx.reply("Masukkan username grup:");
-});
-
-// Set Group
-bot.hears("📝 Set Group", async (ctx) => {
-    waitingInput = "set";
-
-    await ctx.reply(
-        "Masukkan daftar grup.\nContoh: @grup1 @grup2"
-    );
-});
-
-// Reset Group
-bot.hears("🔄 Reset Group", async (ctx) => {
     waitingInput = null;
 
-    await groupCommand(
-        eventAdapter(ctx),
-        "/group reset"
+    const targetGroups = botState.targetGroups;
+
+    if (targetGroups.length === 0) {
+        return ctx.reply("Belum ada grup target untuk dihapus.");
+    }
+
+    const buttons = targetGroups.map(group => [
+        Markup.button.callback(
+            `➖ ${group.title}`,
+            `group_remove:${group.id}`
+        )
+    ]);
+
+    await ctx.reply(
+        "Pilih grup yang ingin dihapus dari target auto-share:",
+        Markup.inlineKeyboard(buttons)
     );
 });
+
+// Callback Add Group
+bot.action(/^group_add:(.+)$/, async (ctx) => {
+    const groupId = ctx.match[1];
+
+    try {
+        const result = await addTargetGroup(groupId);
+
+        await ctx.answerCbQuery(
+            result.success ? "Berhasil ditambahkan!" : result.message
+        );
+
+        await ctx.editMessageText(
+            result.success
+                ? `✅ ${result.message}`
+                : `⚠️ ${result.message}`
+        );
+
+    } catch (err) {
+        console.error("Gagal menambahkan grup:", err);
+
+        await ctx.answerCbQuery("Terjadi kesalahan.");
+    }
+});
+
+// Callback Remove Group
+bot.action(/^group_remove:(.+)$/, async (ctx) => {
+    const groupId = ctx.match[1];
+
+    const result = removeTargetGroup(groupId);
+
+    await ctx.answerCbQuery(
+        result.success ? "Berhasil dihapus!" : result.message
+    );
+
+    await ctx.editMessageText(
+        result.success
+            ? `✅ ${result.message}`
+            : `⚠️ ${result.message}`
+    );
+});
+
 
 function openProfitMenu(ctx) {
     waitingInput = null;
@@ -247,86 +321,86 @@ bot.hears("❌ Cancel", async (ctx) => {
     await ctx.reply("Perintah dibatalkan.");
 });
 
-bot.command("wtb", async ctx => {
-    await wtbCommand(
-        eventAdapter(ctx),
-        ctx.message.text,
-        String(ctx.from.id)
-    );
-});
+// bot.command("wtb", async ctx => {
+//     await wtbCommand(
+//         eventAdapter(ctx),
+//         ctx.message.text,
+//         String(ctx.from.id)
+//     );
+// });
 
-// Membuka menu WTB
-function openWtbMenu(ctx) {
-    waitingInput = null;
+// // Membuka menu WTB
+// function openWtbMenu(ctx) {
+//     waitingInput = null;
 
-    return ctx.reply(
-        "🛒 WTB Price Monitor\n\n" +
-        "Pilih fitur yang ingin digunakan:",
-        wtbKeyboard
-    );
-}
+//     return ctx.reply(
+//         "🛒 WTB Price Monitor\n\n" +
+//         "Pilih fitur yang ingin digunakan:",
+//         wtbKeyboard
+//     );
+// }
 
-bot.command("wtb", async (ctx) => {
-    const message = ctx.message.text.trim();
+// bot.command("wtb", async (ctx) => {
+//     const message = ctx.message.text.trim();
 
-    // /wtb saja membuka menu
-    if (message === "/wtb" || message === "/wtb@" + ctx.botInfo.username) {
-        return openWtbMenu(ctx);
-    }
+//     // /wtb saja membuka menu
+//     if (message === "/wtb" || message === "/wtb@" + ctx.botInfo.username) {
+//         return openWtbMenu(ctx);
+//     }
 
-    // Command WTB langsung tetap bisa digunakan
-    return wtbCommand(
-        eventAdapter(ctx),
-        message,
-        String(ctx.from.id)
-    );
-});
+//     // Command WTB langsung tetap bisa digunakan
+//     return wtbCommand(
+//         eventAdapter(ctx),
+//         message,
+//         String(ctx.from.id)
+//     );
+// });
 
-bot.hears("🛒 WTB", openWtbMenu);
+// bot.hears("🛒 WTB", openWtbMenu);
 
-// New WTB
-bot.hears("➕ New WTB", async (ctx) => {
-    waitingInput = "wtbNew";
+// // New WTB
+// bot.hears("➕ New WTB", async (ctx) => {
+//     waitingInput = "wtbNew";
 
-    await ctx.reply(
-        "➕ Buat pencarian WTB\n\n" +
-        "Masukkan nama pet dan harga maksimal.\n\n" +
-        "Contoh:\n" +
-        "fr frost dragon 1200k"
-    );
-});
+//     await ctx.reply(
+//         "➕ Buat pencarian WTB\n\n" +
+//         "Masukkan nama pet dan harga maksimal.\n\n" +
+//         "Contoh:\n" +
+//         "fr frost dragon 1200k"
+//     );
+// });
 
-// List WTB
-bot.hears("📋 List WTB", async (ctx) => {
-    waitingInput = null;
+// // List WTB
+// bot.hears("📋 List WTB", async (ctx) => {
+//     waitingInput = null;
 
-    await wtbCommand(
-        eventAdapter(ctx),
-        "/wtb list",
-        String(ctx.from.id)
-    );
-});
+//     await wtbCommand(
+//         eventAdapter(ctx),
+//         "/wtb list",
+//         String(ctx.from.id)
+//     );
+// });
 
-// Detail WTB
-bot.hears("🔎 Detail WTB", async (ctx) => {
-    waitingInput = "wtbDetail";
+// // Detail WTB
+// bot.hears("🔎 Detail WTB", async (ctx) => {
+//     waitingInput = "wtbDetail";
 
-    await ctx.reply(
-        "Masukkan ID pencarian WTB.\n\n" +
-        "Contoh: 1"
-    );
-});
+//     await ctx.reply(
+//         "Masukkan ID pencarian WTB.\n\n" +
+//         "Contoh: 1"
+//     );
+// });
 
-// Stop WTB
-bot.hears("🛑 Stop WTB", async (ctx) => {
-    waitingInput = "wtbStop";
+// // Stop WTB
+// bot.hears("🛑 Stop WTB", async (ctx) => {
+//     waitingInput = "wtbStop";
 
-    await ctx.reply(
-        "Masukkan ID WTB yang ingin dihentikan.\n\n" +
-        "Contoh: 1\n\n" +
-        "Ketik ALL untuk menghentikan semua pencarian."
-    );
-});
+//     await ctx.reply(
+//         "Masukkan ID WTB yang ingin dihentikan.\n\n" +
+//         "Contoh: 1\n\n" +
+//         "Ketik ALL untuk menghentikan semua pencarian."
+//     );
+// });
 
 // Menangkap input setelah tombol ditekan
 bot.on("text", async (ctx) => {
@@ -375,38 +449,38 @@ bot.on("text", async (ctx) => {
         );
     }
 
-    if (action === "wtb") {
-        await wtbCommand(event, input, userId);
-    }
+    // if (action === "wtb") {
+    //     await wtbCommand(event, input, userId);
+    // }
 
-    // WTB
-    if (action === "wtbNew") {
-        return wtbCommand(event, `/wtb ${input}`, userId);
-    }
+    // // WTB
+    // if (action === "wtbNew") {
+    //     return wtbCommand(event, `/wtb ${input}`, userId);
+    // }
 
-    if (action === "wtbDetail") {
-        if (!/^\d+$/.test(input)) {
-            waitingInput = "wtbDetail";
-            return ctx.reply("❌ ID tidak valid. Contoh: 1");
-        }
+    // if (action === "wtbDetail") {
+    //     if (!/^\d+$/.test(input)) {
+    //         waitingInput = "wtbDetail";
+    //         return ctx.reply("❌ ID tidak valid. Contoh: 1");
+    //     }
 
-        return wtbCommand(event, `/wtb ${input}`, userId);
-    }
+    //     return wtbCommand(event, `/wtb ${input}`, userId);
+    // }
 
-    if (action === "wtbStop") {
-        if (input.toLowerCase() === "all") {
-            return wtbCommand(event, "/wtb stop", userId);
-        }
+    // if (action === "wtbStop") {
+    //     if (input.toLowerCase() === "all") {
+    //         return wtbCommand(event, "/wtb stop", userId);
+    //     }
 
-        if (!/^\d+$/.test(input)) {
-            waitingInput = "wtbStop";
-            return ctx.reply(
-                "❌ ID tidak valid.\nMasukkan ID seperti 1 atau ALL."
-            );
-        }
+    //     if (!/^\d+$/.test(input)) {
+    //         waitingInput = "wtbStop";
+    //         return ctx.reply(
+    //             "❌ ID tidak valid.\nMasukkan ID seperti 1 atau ALL."
+    //         );
+    //     }
 
-        return wtbCommand(event, `/wtb stop ${input}`, userId);
-    }
+    //     return wtbCommand(event, `/wtb stop ${input}`, userId);
+    // }
 
     // auto share
     if (action === "share") {
@@ -425,13 +499,6 @@ bot.on("text", async (ctx) => {
             event,
             `/delay ${input}`,
             userId
-        );
-
-    // group
-    } else {
-        await groupCommand(
-            event,
-            `/group ${action} ${input}`
         );
     }
 });

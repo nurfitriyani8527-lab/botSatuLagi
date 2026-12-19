@@ -1,4 +1,4 @@
-require("dotenv").config();
+require("dotenv").config()
 const { koneksi } = require("./src/config/database");
 const { NewMessage } = require("telegram/events");
 const fs = require("fs");

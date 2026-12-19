@@ -3,7 +3,7 @@ const { MongoClient } = require("mongodb");
 const uri = process.env.MONGODB_URI;
 const mongoClient = new MongoClient(uri);
 
-const database = mongoClient.db("userBot");
+const database = mongoClient.db("botCaya");
 
 let connected = false;
 
