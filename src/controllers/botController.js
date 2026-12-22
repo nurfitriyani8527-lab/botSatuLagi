@@ -489,7 +489,7 @@ bot.on("text", async (ctx) => {
             return ctx.reply("❌ Link Telegram tidak valid!");
         }
 
-        await ctx.reply("Link diterima, bot siap share!");
+        await ctx.reply("Link diterima, bot siap share! (jika belum ngeshare coba cek group terlebih dahulu)");
 
         autoShare(event, input, userId).catch(console.error);
 
